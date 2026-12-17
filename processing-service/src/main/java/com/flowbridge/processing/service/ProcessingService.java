@@ -6,6 +6,7 @@ import com.flowbridge.processing.domain.DocumentStatus;
 import com.flowbridge.processing.domain.DocumentType;
 import com.flowbridge.processing.dto.DocumentDeliverMessage;
 import com.flowbridge.processing.dto.DocumentMessage;
+import com.flowbridge.processing.dto.DocumentStatusUpdateMessage;
 import com.flowbridge.processing.repository.DocumentEventRepository;
 import com.flowbridge.processing.repository.DocumentRepository;
 import com.flowbridge.processing.strategy.DocumentProcessor;
@@ -33,6 +34,9 @@ public class ProcessingService {
     @Value("${flowbridge.rabbitmq.exchange:flowbridge.direct}")
     private String exchangeName;
 
+    @Value("${flowbridge.rabbitmq.status-routing-key:document.status}")
+    private String statusRoutingKey;
+
     @Value("${flowbridge.rabbitmq.dlx-exchange:flowbridge.dlx}")
     private String dlxExchangeName;
 
@@ -40,20 +44,32 @@ public class ProcessingService {
     public void processIncomingDocument(DocumentMessage message) {
         log.info("Received document [{}] for processing pipeline", message.getDocumentId());
 
-        Document doc = documentRepository.findById(message.getDocumentId())
-                .orElseThrow(() -> new IllegalArgumentException("Document not found: " + message.getDocumentId()));
-
         DocumentType docType;
         try {
             docType = DocumentType.valueOf(message.getDocumentType());
         } catch (Exception e) {
-            transitionToFailed(doc, "Invalid document type: " + message.getDocumentType());
+            log.error("Invalid document type: {}", message.getDocumentType());
             return;
         }
 
+        Document doc = documentRepository.findById(message.getDocumentId())
+                .orElseGet(() -> {
+                    Document newDoc = Document.builder()
+                            .id(message.getDocumentId())
+                            .externalReference(message.getReference())
+                            .documentType(docType)
+                            .senderId(message.getSenderId())
+                            .receiverId(message.getReceiverId())
+                            .amount(message.getAmount())
+                            .status(DocumentStatus.RECEIVED)
+                            .poReference(message.getPoReference())
+                            .originalInvoiceReference(message.getOriginalInvoiceReference())
+                            .build();
+                    return documentRepository.save(newDoc);
+                });
+
         DocumentProcessor processor = processorFactory.getProcessor(docType);
 
-        // State Machine Transition 1: RECEIVED -> VALIDATING
         updateDocumentState(doc, DocumentStatus.VALIDATING, "VALIDATION_STARTED", "Starting document validation strategy");
 
         try {
@@ -64,17 +80,13 @@ public class ProcessingService {
             return;
         }
 
-        // State Machine Transition 2: VALIDATING -> VALIDATED
         updateDocumentState(doc, DocumentStatus.VALIDATED, "VALIDATION_PASSED", "Document passed validation rules successfully");
 
-        // State Machine Transition 3: VALIDATED -> PROCESSING
         updateDocumentState(doc, DocumentStatus.PROCESSING, "PROCESSING_STARTED", "Executing business transformation logic");
         processor.process(message);
 
-        // State Machine Transition 4: PROCESSING -> DELIVERING
         updateDocumentState(doc, DocumentStatus.DELIVERING, "DELIVERY_INITIATED", "Document queued for external partner delivery");
 
-        // Publish to Delivery Queue
         DocumentDeliverMessage deliverMessage = DocumentDeliverMessage.builder()
                 .documentId(doc.getId())
                 .reference(doc.getExternalReference())
@@ -108,6 +120,8 @@ public class ProcessingService {
                 .receiverId(doc.getReceiverId())
                 .amount(doc.getAmount())
                 .status(doc.getStatus().name())
+                .poReference(doc.getPoReference())
+                .originalInvoiceReference(doc.getOriginalInvoiceReference())
                 .build();
 
         log.info("Reprocessing document [{}] from DLQ/Failed state", documentId);
@@ -129,6 +143,19 @@ public class ProcessingService {
                 .build();
 
         documentEventRepository.save(event);
+
+        DocumentStatusUpdateMessage statusMsg = DocumentStatusUpdateMessage.builder()
+                .documentId(doc.getId())
+                .status(newStatus.name())
+                .eventType(eventType)
+                .payload(payload)
+                .build();
+        try {
+            rabbitTemplate.convertAndSend(exchangeName, statusRoutingKey, statusMsg);
+            log.info("Published status update [{}] for document [{}] via RabbitMQ", newStatus, doc.getId());
+        } catch (Exception e) {
+            log.error("Failed to publish status update event for document [{}]: {}", doc.getId(), e.getMessage());
+        }
     }
 
     private void transitionToFailed(Document doc, String reason) {

@@ -5,7 +5,7 @@ spring:
   application:
     name: processing-service
   datasource:
-    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/flowbridge}
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/flowbridge_processing}
     username: ${SPRING_DATASOURCE_USERNAME:flowuser}
     password: ${SPRING_DATASOURCE_PASSWORD:flowpassword}
     driver-class-name: org.postgresql.Driver
@@ -26,6 +26,7 @@ flowbridge:
     received-queue: document.received.queue
     deliver-queue: document.deliver.queue
     dlq-queue: document.dlq
+    status-routing-key: document.status
 
 management:
   endpoints:

@@ -19,6 +19,12 @@ public class RabbitMQConfig {
     @Value("${flowbridge.rabbitmq.received-queue:document.received.queue}")
     private String receivedQueueName;
 
+    @Value("${flowbridge.rabbitmq.status-queue:document.status.queue}")
+    private String statusQueueName;
+
+    @Value("${flowbridge.rabbitmq.status-routing-key:document.status}")
+    private String statusRoutingKey;
+
     @Bean
     public DirectExchange directExchange() {
         return new DirectExchange(exchangeName, true, false);
@@ -33,10 +39,22 @@ public class RabbitMQConfig {
     }
 
     @Bean
+    public Queue documentStatusQueue() {
+        return QueueBuilder.durable(statusQueueName).build();
+    }
+
+    @Bean
     public Binding binding(Queue documentReceivedQueue, DirectExchange directExchange) {
         return BindingBuilder.bind(documentReceivedQueue)
                 .to(directExchange)
                 .with(routingKey);
+    }
+
+    @Bean
+    public Binding statusBinding(Queue documentStatusQueue, DirectExchange directExchange) {
+        return BindingBuilder.bind(documentStatusQueue)
+                .to(directExchange)
+                .with(statusRoutingKey);
     }
 
     @Bean

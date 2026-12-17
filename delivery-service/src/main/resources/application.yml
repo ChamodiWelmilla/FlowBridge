@@ -9,7 +9,7 @@ spring:
   application:
     name: delivery-service
   datasource:
-    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/flowbridge}
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/flowbridge_delivery}
     username: ${SPRING_DATASOURCE_USERNAME:flowuser}
     password: ${SPRING_DATASOURCE_PASSWORD:flowpassword}
     driver-class-name: org.postgresql.Driver
@@ -24,6 +24,9 @@ spring:
     password: ${SPRING_RABBITMQ_PASS:guest}
 
 flowbridge:
+  rabbitmq:
+    exchange: flowbridge.direct
+    status-routing-key: document.status
   delivery:
     max-retries: 3
     initial-backoff-ms: 1000

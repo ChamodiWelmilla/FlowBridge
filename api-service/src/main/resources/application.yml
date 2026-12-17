@@ -13,7 +13,7 @@ spring:
   application:
     name: api-service
   datasource:
-    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/flowbridge}
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/flowbridge_api}
     username: ${SPRING_DATASOURCE_USERNAME:flowuser}
     password: ${SPRING_DATASOURCE_PASSWORD:flowpassword}
     driver-class-name: org.postgresql.Driver
@@ -29,11 +29,17 @@ spring:
     port: ${SPRING_RABBITMQ_PORT:5672}
     username: ${SPRING_RABBITMQ_USER:guest}
     password: ${SPRING_RABBITMQ_PASS:guest}
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    template:
+      mandatory: true
 
 flowbridge:
   rabbitmq:
     exchange: flowbridge.direct
     routing-key: document.received
+    status-queue: document.status.queue
+    status-routing-key: document.status
   jwt:
     secret: 9a6f8b12c4d5e7f80123456789abcdef9a6f8b12c4d5e7f80123456789abcdef
     expiration-ms: 86400000

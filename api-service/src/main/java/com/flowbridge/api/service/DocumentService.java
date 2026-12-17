@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.flowbridge.api.domain.Document;
 import com.flowbridge.api.domain.DocumentEvent;
 import com.flowbridge.api.domain.DocumentStatus;
+import com.flowbridge.api.domain.OutboxMessage;
 import com.flowbridge.api.dto.DocumentMessage;
 import com.flowbridge.api.dto.DocumentResponse;
 import com.flowbridge.api.dto.DocumentStatusResponse;
@@ -11,9 +12,9 @@ import com.flowbridge.api.dto.DocumentSubmitRequest;
 import com.flowbridge.api.exception.ResourceNotFoundException;
 import com.flowbridge.api.repository.DocumentEventRepository;
 import com.flowbridge.api.repository.DocumentRepository;
+import com.flowbridge.api.repository.OutboxMessageRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -30,7 +31,7 @@ public class DocumentService {
 
     private final DocumentRepository documentRepository;
     private final DocumentEventRepository documentEventRepository;
-    private final RabbitTemplate rabbitTemplate;
+    private final OutboxMessageRepository outboxMessageRepository;
     private final ObjectMapper objectMapper;
 
     @Value("${flowbridge.rabbitmq.exchange:flowbridge.direct}")
@@ -119,11 +120,17 @@ public class DocumentService {
                 .build();
 
         try {
-            rabbitTemplate.convertAndSend(exchangeName, routingKey, message);
-            log.info("Published document [{}] to RabbitMQ exchange [{}] with routingKey [{}]", 
-                    documentId, exchangeName, routingKey);
-        } catch (Exception e) {
-            log.error("Failed to publish message to RabbitMQ for document [{}]: {}", documentId, e.getMessage(), e);
+            outboxMessageRepository.save(OutboxMessage.builder()
+                    .id(UUID.randomUUID().toString())
+                    .documentId(documentId)
+                    .exchangeName(exchangeName)
+                    .routingKey(routingKey)
+                    .payload(objectMapper.writeValueAsString(message))
+                    .status("PENDING")
+                    .attemptCount(0)
+                    .build());
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            throw new IllegalStateException("Failed to serialize document message for outbox", e);
         }
 
         return mapToResponse(savedDoc);
